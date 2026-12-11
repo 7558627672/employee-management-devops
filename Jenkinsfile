@@ -2,57 +2,62 @@
 pipeline {
     agent any
 
+    tools {
+        jdk 'JDK17'
+        maven 'Maven3'
+    }
+
+    options {
+        timestamps()
+    }
+
     stages {
 
         stage('Checkout') {
             steps {
-                echo 'Code checked out from GitHub'
+                echo 'Source code checked out from GitHub'
             }
         }
 
-        stage('Check Kubernetes') {
+        stage('Check Tools') {
             steps {
-                sh 'kubectl get deployments -n employee-app'
+                sh 'java -version'
+                sh 'mvn -version'
             }
         }
 
-        stage('Deploy Nginx') {
+        stage('Build') {
             steps {
-                sh '''
-                    kubectl apply -f - <<EOF
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: nginx-github
-  namespace: employee-app
-spec:
-  replicas: 2
-  selector:
-    matchLabels:
-      app: nginx-github
-  template:
-    metadata:
-      labels:
-        app: nginx-github
-    spec:
-      containers:
-      - name: nginx
-        image: nginx:latest
-        ports:
-        - containerPort: 80
-EOF
-                '''
+                sh 'mvn clean compile'
             }
         }
 
-        stage('Verify') {
+        stage('Unit Testing') {
             steps {
-                sh '''
-                    kubectl rollout status deployment/nginx-github \
-                    -n employee-app
-                    kubectl get pods -n employee-app
-                '''
+                sh 'mvn test'
             }
+        }
+
+        stage('Package') {
+            steps {
+                sh 'mvn package -DskipTests'
+            }
+        }
+    }
+
+    post {
+        always {
+            junit '**/target/surefire-reports/*.xml'
+        }
+
+        success {
+            archiveArtifacts artifacts: 'target/*.jar',
+                             fingerprint: true
+            echo 'CI Pipeline completed successfully!'
+        }
+
+        failure {
+            echo 'CI Pipeline failed. Check the console output.'
         }
     }
 }
