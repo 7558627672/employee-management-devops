@@ -4,7 +4,12 @@ pipeline {
 
     tools {
         jdk 'JDK17'
-        maven 'maven3'
+    }
+
+    environment {
+        DOCKER_USER = 'aniket1912'
+        IMAGE_NAME = 'employee-management'
+        IMAGE_TAG = 'v1'
     }
 
     options {
@@ -19,46 +24,52 @@ pipeline {
             }
         }
 
-        stage('Check Tools') {
+        stage('Build and Test') {
             steps {
-                sh 'java -version'
-                sh 'mvn -version'
+                sh './mvnw clean verify'
             }
         }
 
-        stage('Build') {
+        stage('Docker Build') {
             steps {
-                sh 'mvn clean compile'
+                sh '''
+                    docker build -t ${DOCKER_USER}/${IMAGE_NAME}:${IMAGE_TAG} .
+                '''
             }
         }
 
-        stage('Unit Testing') {
+        stage('Docker Hub Push') {
             steps {
-                sh 'mvn test'
-            }
-        }
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub-creds',
+                    usernameVariable: 'DOCKER_USERNAME',
+                    passwordVariable: 'DOCKER_PASSWORD'
+                )]) {
+                    sh '''
+                        echo "$DOCKER_PASSWORD" | docker login \
+                            -u "$DOCKER_USERNAME" --password-stdin
 
-        stage('Package') {
-            steps {
-                sh 'mvn package -DskipTests'
+                        docker push ${DOCKER_USER}/${IMAGE_NAME}:${IMAGE_TAG}
+
+                        docker logout
+                    '''
+                }
             }
         }
     }
 
     post {
         always {
-            junit '**/target/surefire-reports/*.xml'
+            junit testResults: '**/target/surefire-reports/*.xml',
+                  allowEmptyResults: true
         }
 
         success {
-            archiveArtifacts artifacts: 'target/*.jar',
-                             fingerprint: true
-            echo 'CI Pipeline completed successfully!'
+            echo 'Build and Docker Hub push completed successfully!'
         }
 
         failure {
-            echo 'CI Pipeline failed. Check the console output.'
+            echo 'Pipeline failed. Check the console output.'
         }
     }
 }
-
